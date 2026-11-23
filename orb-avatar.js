@@ -260,7 +260,8 @@ const heart = (cx, cy, s = .30) => pillHeart(cx, cy, s / .30);
 
 const BODY_N = 160;
 const MEDIAL_N = 64;
-const CAM_D = 15.0;   // Clean 85mm portrait telephoto perspective: crisp 3D depth without fisheye skew
+const LEAN = -.3;     // orb3: the body leans into a turn, as Grok-Bot's characters do (roll per radian of look)
+const CAM_D = 9.0;    // orb3: a closer camera than orb2 (15): the turned solid's near side reads larger, as in Grok-Bot's frames
 const RAY_DIRS = Array.from({ length: BODY_N }, (_, i) => {
   const a = -Math.PI / 2 + i / BODY_N * TAU;
   return [Math.cos(a), Math.sin(a)];
@@ -2119,6 +2120,11 @@ function projEyeSolid(a, b, localFr, M, body, faceScale) {
 function keepOnFace(gp, warp) {
   const B = warp.pts; if (!B || !B.length) return;
   const cx = warp.dx, cy = warp.sh, rel = warp._rel || (warp._rel = B.map((b) => [b[0] - cx, b[1] - cy]));
+  // fast exit: every point well inside the outline's smallest radius (the usual case) needs no ray casts
+  const k0 = warp.lobed ? .84 : .9; let rMin = Infinity, rMax = 0;
+  for (const b of rel) { const r = b[0] * b[0] + b[1] * b[1]; if (r < rMin) rMin = r; }
+  for (const q of gp) for (const [X, Y] of q) { const x = X - cx, y = Y - cy, r = x * x + y * y; if (r > rMax) rMax = r; }
+  if (rMax < k0 * k0 * rMin) return;
   for (let pass = 0; pass < 2; pass++) {
     let worst = 0, gx = 0, gy = 0, n = 0;
     for (const q of gp) for (const [X, Y] of q) {
@@ -2899,7 +2905,7 @@ class OrbAvatar extends HTMLElement {
       const ey = ly + ((qy ?? ly) - ly) * w;
       const ep = lp + ((qp ?? lp) - lp) * w;
       const br = q.bodyRoll != null || q.roll != null ? lerp(lroll, q.bodyRoll ?? q.roll, Math.max(w, .7)) : lroll;
-      return [ey, ep, q.eroll ?? 0, br];
+      return [ey, ep, q.eroll ?? 0, br + LEAN * ey];
     };
     let T = tgtOf(rawM);
     if (this._tp < 1) {
@@ -2958,7 +2964,7 @@ class OrbAvatar extends HTMLElement {
   }
 
   _render(p, m, calm, dyn, fixed) {
-    const Wo = this._cw, SSF = Wo < 100 ? 8 : 4, cOut = this._ctx;
+    const Wo = this._cw, SSF = 3, cOut = this._ctx;   // 3x: edges glide (no A-B-A) at about 0.27 ms per moving 28 px orb
     if (!Wo) return;
     if (!this._ssCv || this._ssCv.width !== Wo * SSF) { this._ssCv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(Wo * SSF, Wo * SSF) : document.createElement('canvas'); this._ssCv.width = this._ssCv.height = Wo * SSF; this._ssCtx = this._ssCv.getContext('2d'); }
     const c = this._ssCtx, W = Wo * SSF;
