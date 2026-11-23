@@ -267,6 +267,7 @@ const MEDIAL_N = 64;
 const EYE_SLIDE = [.36, .26];
 const LOOK_LIM = [.72, .5];
 const FACE_CURVE = .25;
+const LOOK_BLEND = .45;   // seconds: a change of look source glides (see _update)
 const headOf = (e, ratio, lim) => e - lim * Math.tanh(e * (1 - ratio) / lim);
 const LEAN = -.3;     // orb3: the body leans into a turn, as Grok-Bot's characters do (roll per radian of look)
 const CAM_D = 9.0;    // orb3: a closer camera than orb2 (15): the turned solid's near side reads larger, as in Grok-Bot's frames
@@ -2956,6 +2957,16 @@ class OrbAvatar extends HTMLElement {
     } else {
       ly = g[0]; lp = g[1]; lroll = 0;
     }
+    // orb3: when the look's source changes (the idle director, the pointer, the held home look), the look glides from
+    // where it was over LOOK_BLEND with orb2's easeMorph, so waking, settling home and letting go of a look never snap
+    const lsrc = look && this._rect ? 1 : (!calm && mode !== 'fixed' ? (this._idleMotion === 'off' ? 2 : 0) : 3);
+    if (lsrc !== this._lsrc) { if (this._lsrc != null && this._lastL) { this._lfrom = this._lastL.slice(); this._lT0 = t; } this._lsrc = lsrc; }
+    if (this._lfrom) {
+      const q = (t - this._lT0) / LOOK_BLEND;
+      if (q >= 1) this._lfrom = null;
+      else { const e = easeMorph(q); ly = lerp(this._lfrom[0], ly, e); lp = lerp(this._lfrom[1], lp, e); lroll = lerp(this._lfrom[2], lroll, e); }
+    }
+    this._lastL = [ly, lp, lroll];
 
     const tgtOf = q => {
       const w = q.w ?? 0, qy = q.eyaw ?? q.yaw, qp = q.epitch ?? q.pitch;
@@ -3063,9 +3074,13 @@ class OrbAvatar extends HTMLElement {
     // Continuous weightless hover & gentle breath when not locked to `fixed`
     const floatOn = !calm && !fixed && this._idleMotion !== 'off' && (this._idleMotion !== 'calm' || this._cssW >= 44);
     const ph = this._ph;
-    const floatX = floatOn ? (.020 * Math.sin(t * .92 + ph) + .009 * Math.sin(t * 2.05 + ph * 1.7)) : 0;
-    const floatY = floatOn ? (-.026 * Math.sin(t * 1.18 + ph * .8) - .009 * Math.cos(t * 2.25 + ph)) : 0;
-    const breath = floatOn ? .011 * Math.sin(t * 1.5 + ph) : 0;
+    // orb3: the float and breath fade in and out over 0.5 s when they turn on or off (waking, settling home), instead of
+    // jumping to their current phase
+    if (floatOn !== this._fOn) { const was = this._fAmp ?? (floatOn ? 0 : 1); this._fOn = floatOn; this._fT0 = t; this._fFrom = was; }
+    const fq = clamp((t - (this._fT0 ?? -9)) / .5, 0, 1), fAmp = this._fAmp = lerp(this._fFrom ?? 0, floatOn ? 1 : 0, easeMorph(fq));
+    const floatX = fAmp ? fAmp * (.020 * Math.sin(t * .92 + ph) + .009 * Math.sin(t * 2.05 + ph * 1.7)) : 0;
+    const floatY = fAmp ? fAmp * (-.026 * Math.sin(t * 1.18 + ph * .8) - .009 * Math.cos(t * 2.25 + ph)) : 0;
+    const breath = fAmp ? fAmp * .011 * Math.sin(t * 1.5 + ph) : 0;
     const s = (m.s ?? 1) + breath;
     const dy = (calm ? 0 : (m.dy || 0) + spinDy) + floatY;
     const dx = calm ? 0 : floatX;
