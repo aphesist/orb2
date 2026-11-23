@@ -2331,7 +2331,7 @@ function mixMotion(a, b, p) {
 const ATTRS = [
   'reaction', 'shape', 'eye-shape', 'mode', 'color', 'eye-color', 'size', 'follow',
   'shadow', 'extras', 'face-scale', 'morph', 'jelly', 'gaze', 'static', 'label',
-  'alive', 'idle-motion', 'idle-time', 'sleep-after', 'emotes', 'particle-color', 'spark-color'
+  'alive', 'idle-motion', 'idle-time', 'sleep-after', 'emotes', 'particle-color', 'spark-color', 'home'
 ];
 
 class OrbAvatar extends HTMLElement {
@@ -2417,7 +2417,7 @@ class OrbAvatar extends HTMLElement {
     this._pal = { color: '#f1efe9', eye: '#141418', blush: '#ff6f91', spark: '#ffe08a' };
     this._ink = '#888';
 
-    this._face = 1; this._morph = .38; this._jelly = .55; this._gaze = null;
+    this._face = 1; this._morph = .38; this._jelly = .55; this._gaze = null; this._home = [0, 0, 0];
     this._follow = false; this._shadow = false; this._extras = false; this._static = false; this._visible = true; this._target = null;
 
     // Dual-rate 3D springs: agile eye gaze (`_eyaw, _epitch, _eroll`) + plush 3D head volume (`_hyaw, _hpitch, _bRoll`)
@@ -2519,6 +2519,7 @@ class OrbAvatar extends HTMLElement {
       case 'idle-time': this._idleTime = Math.max(.5, num(v, 7)); this._nextEmote = now + this._idleTime * (.5 + Math.random() * .6); break;
       case 'sleep-after': this._sleepAfter = Math.max(0, num(v, 60)); break;
       case 'particle-color': case 'spark-color': this._colors(); break;
+      case 'home': { const h = (v || '').split(/[\s,]+/).map(Number).filter(Number.isFinite); this._home = [(h[0] || 0) * Math.PI / 180, (h[1] || 0) * Math.PI / 180, (h[2] || 0) * Math.PI / 180]; this._sig = null; wake(); break; }
       case 'emotes': this._emoteList = v ? v.split(/[\s,]+/).filter(Boolean) : null; break;
     }
     this._sig = null; this._aria();
@@ -2943,6 +2944,7 @@ class OrbAvatar extends HTMLElement {
       const b = this._rect, cx = b.left + b.width / 2, cy = b.top + b.height / 2, D = Math.max(250, b.width * 1.65);
       ly = clamp(Math.atan((look.x - cx) / D) * 1.25, -1.18, 1.18);
       lp = clamp(Math.atan((cy - look.y) / D) * 1.22, -.92, .92);
+      ly -= this._home[0]; lp -= this._home[1];   // orb3: a look at the pointer is a look from the home orientation
       lroll = clamp(ly * 0.18, -.24, .24);
       // Clear temporary idle eye micro-shift smoothly when user engages cursor
       if (this._idFace) { this._idFaceFrom = this._curFace; this._idFace = null; this._idFaceTp = 0; }
@@ -2969,7 +2971,7 @@ class OrbAvatar extends HTMLElement {
     }
     // orb3: the eyes never face the viewer at more than about 50 degrees, where they would foreshorten below 0.6 of their
     // width; a large look eases into that (tanh, no visible stop), and the body carries the rest of the turn's meaning
-    T[0] = LOOK_LIM[0] * Math.tanh(T[0] / LOOK_LIM[0]); T[1] = LOOK_LIM[1] * Math.tanh(T[1] / LOOK_LIM[1]);
+    { const H = this._home; T[0] = LOOK_LIM[0] * Math.tanh((T[0] + H[0]) / LOOK_LIM[0]) - H[0]; T[1] = LOOK_LIM[1] * Math.tanh((T[1] + H[1]) / LOOK_LIM[1]) - H[1]; }
 
     const hR = b => b.isCircle ? .68 : .54;
     const hRatio = this._btp < 1 ? lerp(hR(this._bodyFrom), hR(this._bodyTo), easeMorph(this._btp)) : hR(this._bodyTo);
@@ -3043,11 +3045,14 @@ class OrbAvatar extends HTMLElement {
     const spinRollAdd = inSpin ? sDir * (this._spinStyle === 1 ? .24 : .12) * sBell : 0;
     const spinDy = inSpin ? -(this._spinStyle === 1 ? .062 : .038) * sBell : 0;
 
-    const yaw = this._eyaw + spinYaw + spinLead + (m.yawAdd || 0);
-    const pitch = clamp(inSpin ? lerp(this._epitch, spinPitch * 1.15, sBell * .8) : this._epitch, -1.25, 1.25);
-    const headYaw = this._hyaw + spinYaw + (m.yawAdd || 0) * .7;
-    const headPitch = clamp(spinPitch, -1.15, 1.15);
-    const bodyRoll = (calm ? 0 : this._bRoll) + spinRollAdd;
+    // orb3: the home orientation (attribute `home`, "yaw pitch roll" in degrees) turns the whole character, body and eyes
+    // together, so every look, idle move and state departs from it and returns to it; at rest the bot shows its volume
+    const HM = this._home;
+    const yaw = this._eyaw + spinYaw + spinLead + (m.yawAdd || 0) + HM[0];
+    const pitch = clamp(inSpin ? lerp(this._epitch, spinPitch * 1.15, sBell * .8) : this._epitch, -1.25, 1.25) + HM[1];
+    const headYaw = this._hyaw + spinYaw + (m.yawAdd || 0) * .7 + HM[0];
+    const headPitch = clamp(spinPitch, -1.15, 1.15) + HM[1];
+    const bodyRoll = (calm ? 0 : this._bRoll) + spinRollAdd + HM[2];
     const eyeRoll = this._eroll;
 
     // Blink envelope: smooth symmetric cushion into heavy capsule
