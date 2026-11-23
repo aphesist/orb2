@@ -2125,7 +2125,7 @@ function keepOnFace(gp, warp) {
   for (const b of rel) { const r = b[0] * b[0] + b[1] * b[1]; if (r < rMin) rMin = r; }
   for (const q of gp) for (const [X, Y] of q) { const x = X - cx, y = Y - cy, r = x * x + y * y; if (r > rMax) rMax = r; }
   if (rMax < k0 * k0 * rMin) return;
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     let worst = 0, gx = 0, gy = 0, n = 0;
     for (const q of gp) for (const [X, Y] of q) {
       const x = X - cx, y = Y - cy, r = Math.hypot(x, y); gx += x; gy += y; n++;
@@ -2135,7 +2135,7 @@ function keepOnFace(gp, warp) {
       if (R > 0 && r - k * R > worst) worst = r - k * R;
     }
     if (worst <= 0 || !n) return;
-    const gl = Math.hypot(gx, gy) || 1, sx = -gx / gl * worst * 1.05, sy = -gy / gl * worst * 1.05;
+    const gl = Math.hypot(gx, gy) || 1, sx = -gx / gl * worst * 1.15, sy = -gy / gl * worst * 1.15;
     for (const q of gp) for (const p of q) { p[0] += sx; p[1] += sy; }
   }
 }
