@@ -1,6 +1,6 @@
 # orb 3
 
-*3.0.1 (branch `orb3.0.1`): `home` holds only at rest; any state turns the bot out of it and back.*
+*3.0.1 and 3.0.2 (branch `orb3.0.1`): `home` holds only at rest, and any state turns the bot out of it and back; every state lives on the alive-idle engine (one shared table, `STATE_LIFE`); every eye cell, in every state, is drawn bolder (`EYE_BOLD`).*
 
 `<orb-avatar>` v3 keeps orb2's element, attributes and API. Each shape is still its own 3D solid, drawn in one flat
 colour; the volume reads from the perspective outline and from the eyes on the solid's front surface.
