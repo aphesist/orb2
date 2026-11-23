@@ -84,6 +84,8 @@ export interface OrbShapeOptions {
 }
 
 export interface OrbReactionDef {
+  /** orb 3: a resting face (like `idle`): while it shows with `idle-motion="off"` and no look target, the bot holds its `home` orientation. */
+  rest?: boolean;
   label?: string;
   blink?: boolean;
   hidden?: boolean;
@@ -127,8 +129,9 @@ export interface OrbAvatarAttributes {
   follow?: string; 'particle-color'?: string; 'spark-color'?: string;
   /** Rest or fixed look, "yaw pitch" in degrees (default "0 3"). */
   gaze?: string;
-  /** orb 3: the character's home orientation, "yaw pitch roll" in degrees (default "0 0 0"). Body and eyes turn together, and
-   *  every look, idle move and state departs from it and returns to it. Recommended: "38 22 -24". */
+  /** orb 3: the character's home orientation at rest, "yaw pitch roll" in degrees (default "0 0 0"). It holds while the bot
+   *  rests (idle motion off, no look target, the idle face or a reaction defined with `rest: true`); any other state turns
+   *  the whole bot out of it into its front-facing life over 0.4 s, and back at rest. Recommended: "38 22 -24". */
   home?: string;
 }
 

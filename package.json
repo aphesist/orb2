@@ -1,6 +1,6 @@
 {
   "name": "orb-avatar-v2",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Geometric avatars with custom SVG silhouettes and heavy shape-shifting eyes. Zero-dependency <orb-avatar> Web Component.",
   "main": "orb-avatar.js",
   "browser": "orb-avatar.js",

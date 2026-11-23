@@ -1,14 +1,18 @@
 # orb 3
 
+*3.0.1 (branch `orb3.0.1`): `home` holds only at rest; any state turns the bot out of it and back.*
+
 `<orb-avatar>` v3 keeps orb2's element, attributes and API. Each shape is still its own 3D solid, drawn in one flat
 colour; the volume reads from the perspective outline and from the eyes on the solid's front surface.
 
 ## What changed from orb 2
 
-- **A home orientation.** The new `home` attribute (`"yaw pitch roll"` in degrees) turns the whole character, body and
-  eyes together. The rest pose then shows the solid's volume, and every look, idle move and state departs from it and
-  returns to it. The library default is `0 0 0` (front-on, as in orb 2). The recommended character pose is
-  `home="38 22 -24"`, as in the demo's companion.
+- **A home orientation at rest.** The new `home` attribute (`"yaw pitch roll"` in degrees) turns the whole character,
+  body and eyes together, while it rests: `idle-motion="off"`, no look target, and the idle face or a reaction defined
+  with `rest: true`. A still bot then shows its solid's volume. Any other state (a hover's lively idle, working,
+  thinking, needs you, a look) turns it out of the home pose into its normal front-facing life over 0.4 s, and back
+  home when it rests again. The library default is `0 0 0` (front-on, as in orb 2). The recommended character pose is
+  `home="38 22 -24"`.
 - **The look of a turned character.** The body leans into a turn (0.3 rad of roll per radian of look), and the camera
   is closer (`CAM_D` 9, was 15).
 - **Eyes that never go edge-on.** A look eases into 0.72 rad of yaw and 0.5 of pitch, the eyes' slide across the face
@@ -210,7 +214,7 @@ orb.sequence([
 | `reaction` | `idle` | Active reaction name. |
 | `mode` | `drift` | `drift`, `follow`, `wander`, or `fixed`. |
 | `gaze` | `0 3` | Rest or fixed look, `"yaw pitch"` in degrees. |
-| `home` | `0 0 0` | orb 3: the character's home orientation, `"yaw pitch roll"` in degrees. Body and eyes turn together; every look, idle move and state departs from it and returns to it. Recommended: `38 22 -24`. |
+| `home` | `0 0 0` | orb 3: the character's home orientation at rest, `"yaw pitch roll"` in degrees. It holds while the bot rests (idle motion off, no look target, the idle face or a `rest: true` reaction); any other state turns it out into its front-facing life over 0.4 s, and back at rest. Recommended: `38 22 -24`. |
 | `color` | `#f1efe9` | Body fill color (any CSS color or custom property). |
 | `eye-color` | `#141418` | Eye fill color. |
 | `size` | `64` | Width/height in px or CSS length. |
