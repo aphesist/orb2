@@ -119,6 +119,19 @@ export interface OrbEyeShapeChangeDetail { from: OrbEyeShape; to: OrbEyeShape; }
 export interface OrbPokeDetail { count: number; reaction: OrbPokeReaction; }
 export interface OrbEmoteDetail { name: OrbEmote; }
 
+/** The element's attributes (all optional strings, as in HTML). */
+export interface OrbAvatarAttributes {
+  shape?: string; 'eye-shape'?: string; reaction?: string; mode?: OrbMode; color?: string; 'eye-color'?: string;
+  size?: string; morph?: string; jelly?: string; 'face-scale'?: string; alive?: string; 'idle-motion'?: 'lively' | 'calm' | 'off';
+  'idle-time'?: string; 'sleep-after'?: string; emotes?: string; extras?: string; shadow?: string; static?: string; label?: string;
+  follow?: string; 'particle-color'?: string; 'spark-color'?: string;
+  /** Rest or fixed look, "yaw pitch" in degrees (default "0 3"). */
+  gaze?: string;
+  /** orb 3: the character's home orientation, "yaw pitch roll" in degrees (default "0 0 0"). Body and eyes turn together, and
+   *  every look, idle move and state departs from it and returns to it. Recommended: "38 22 -24". */
+  home?: string;
+}
+
 export declare class OrbAvatar extends HTMLElement {
   reaction: OrbReaction;
   shape: OrbBodyShape;

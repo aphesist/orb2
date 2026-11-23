@@ -1,29 +1,40 @@
-# orb 3 (in progress, branch `orb3`)
+# orb 3
 
-orb3 keeps orb2's element, attributes and API. Each shape is still its own 3D solid, drawn in one flat colour; the volume
-reads from the perspective outline and from the eyes on the solid's front surface.
+`<orb-avatar>` v3 keeps orb2's element, attributes and API. Each shape is still its own 3D solid, drawn in one flat
+colour; the volume reads from the perspective outline and from the eyes on the solid's front surface.
 
-What changed from orb2:
+## What changed from orb 2
 
+- **A home orientation.** The new `home` attribute (`"yaw pitch roll"` in degrees) turns the whole character, body and
+  eyes together. The rest pose then shows the solid's volume, and every look, idle move and state departs from it and
+  returns to it. The library default is `0 0 0` (front-on, as in orb 2). The recommended character pose is
+  `home="38 22 -24"`, as in the demo's companion.
 - **The look of a turned character.** The body leans into a turn (0.3 rad of roll per radian of look), and the camera
   is closer (`CAM_D` 9, was 15).
+- **Eyes that never go edge-on.** A look eases into 0.72 rad of yaw and 0.5 of pitch, the eyes' slide across the face
+  into 0.36 and 0.26, and the body turns for the rest. The eyes ride a gentler copy of the front surface, so a pill
+  keeps at least 0.6 of its width. The two eyes move as a pair, keep a clear gap, and keep a margin from the outline,
+  measured square to the edge.
+- **Transitions glide.** A change of look source (the idle director, the pointer, the home look) glides over 0.45 s,
+  and the float and breath fade in and out over 0.5 s, so waking and settling never snap.
 - **Crisp and still.** The canvas is snapped to device pixels and refit on a DPR change, and the quality ladder has no
   DPR cap. A resting orb never redraws: the springs land exactly and the jelly stops. A moving orb is drawn at 3x and
-  scaled down, so its edges glide instead of flickering.
-- **Eyes stay on the face.** On a far turn they slide back inside the outline instead of being cut. The lobed bodies
-  (cloud, clover, flower, star) hold their eyes to 0.75 rad of turn and 0.3 of pitch.
-- **Motion.** A hop's top and the happy bounce's landing are eased. The calm idle is tuned: a 0.2 s blink, glances
-  that return, a held pose, no float under 44 px.
+  scaled down, so its edges glide instead of flickering. Costs measured in Chromium: about 0.3 ms per moving 28 px orb
+  per frame, nothing at rest.
+- **Eyes stay on the face** on far turns. The lobed bodies (cloud, clover, flower, star) hold their eyes to 0.75 rad of
+  turn and 0.3 of pitch.
+- **Motion.** A hop's top and the happy bounce's landing are eased. The calm idle is tuned: a 0.2 s blink, glances that
+  return, a held pose, no float under 44 px.
 
-Behaviour changes (no API is removed):
+## Behaviour changes (no API is removed)
 
-- The default rest gaze faces front (it was 8° right and 4.6° up).
+- The default rest gaze faces front: `gaze` defaults to `0 3` (it was 8° right and 4.6° up).
 - The calm idle no longer floats under 44 px.
 - Bodies lean when they turn.
+- Large looks are softly limited, with the body turning for the rest.
 - A moving orb uses a 3x backing canvas, so it takes more memory and fill while it moves.
-- `orb-avatar.min.js` is still orb2's build; it has not been rebuilt for orb3.
 
-# orb 2
+# orb 2 (the base of orb 3)
 
 Geometric avatars with custom SVG silhouettes and heavy, shape-shifting eyes.
 
@@ -198,7 +209,8 @@ orb.sequence([
 | `eye-shape` | `pill` | Eye shape in `idle` (`"grid"`, `"wide"`, or `"circle wide"`). |
 | `reaction` | `idle` | Active reaction name. |
 | `mode` | `drift` | `drift`, `follow`, `wander`, or `fixed`. |
-| `gaze` | `10 7` | Home or fixed `"yaw pitch"` in degrees. |
+| `gaze` | `0 3` | Rest or fixed look, `"yaw pitch"` in degrees. |
+| `home` | `0 0 0` | orb 3: the character's home orientation, `"yaw pitch roll"` in degrees. Body and eyes turn together; every look, idle move and state departs from it and returns to it. Recommended: `38 22 -24`. |
 | `color` | `#f1efe9` | Body fill color (any CSS color or custom property). |
 | `eye-color` | `#141418` | Eye fill color. |
 | `size` | `64` | Width/height in px or CSS length. |
