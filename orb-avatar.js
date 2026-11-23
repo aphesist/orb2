@@ -426,6 +426,16 @@ function signedDistPoly(px, py, P) {
 }
 
 /** Normalize raw contour into `[-1, 1]²` canvas body space (+y down) and compute 3D face placement metadata */
+function polyConvex(P) {
+  let sgn = 0;
+  for (let i = 0, n = P.length; i < n; i++) {
+    const a = P[i], b = P[(i + 1) % n], c = P[(i + 2) % n];
+    const cr = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    if (Math.abs(cr) < 1e-7) continue;
+    if (!sgn) sgn = Math.sign(cr); else if (Math.sign(cr) !== sgn) return false;
+  }
+  return true;
+}
 function compileBodyShape(rawPts, opts = {}) {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const [x, y] of rawPts) {
@@ -516,7 +526,7 @@ function compileBodyShape(rawPts, opts = {}) {
   const zHalf = opts.isCircle ? 1.0 : (opts.zHalf ?? Math.max(maxSpineR + slabH, coreR));
 
   return {
-    pts, spine, slabH, coreR, camber, zHalf, taperY,
+    pts, spine, slabH, coreR, camber, zHalf, taperY, convex: !opts.isCircle && polyConvex(pts),
     ox, oy, poleX: bestX, poleY: bestY,
     rx, ry, fScale, floorY, isCircle: !!opts.isCircle,
     label: opts.label || 'Custom'
@@ -1270,7 +1280,8 @@ function seqGaze(e, stops, glide = 0.24) {
    4. REACTIONS & PURE EYE-CHOREOGRAPHY EMOTES
    ========================================================================== */
 
-const hop = (t, period, dur, amp) => { const p = (t % period) / dur; return p > 1 ? {} : { dy: -amp * Math.sin(p * Math.PI) }; };
+const soft01 = x => x * x * x * (x * (x * 6 - 15) + 10);
+const hop = (t, period, dur, amp) => { const p = (t % period) / dur; return p > 1 ? {} : { dy: -amp * soft01(Math.sin(p * Math.PI)) }; };
 
 const F_PILL = pairEyes('pill');
 const F_CIRCLE = pairEyes('circle');
@@ -1372,7 +1383,7 @@ const EX = {
   happy: {
     label: 'Happy',
     face: () => F_ARC,
-    motion: t => ({ dy: -.08 * Math.abs(Math.sin(t * 1.55 * Math.PI)), epitch: .12, w: .35 })
+    motion: t => ({ dy: -.08 * soft01(Math.abs(Math.sin(t * 1.55 * Math.PI))), epitch: .12, w: .35 })
   },
   done: {
     label: 'Done', extra: 'sparkle',
@@ -1948,6 +1959,22 @@ function buildBodyContour(body, s, dxOff, dyOff, M, jx, jiggle, stride) {
     for (let m = 0; m < N; m++) addCapsule(m, N + m);
   }
 
+  if (body.convex) {
+    const tot = N * nL, cT = body.coreR * p0;
+    for (let i = 0; i < BODY_N; i += stride) {
+      const nx = RAY_DIRS[i][0], ny = RAY_DIRS[i][1];
+      let best = cT, bx = nx * cT, by = ny * cT;
+      for (let k = 0; k < tot; k++) {
+        const h = _QX[k] * nx + _QY[k] * ny + _AK[k];
+        if (h > best) { best = h; bx = _QX[k] + nx * _AK[k]; by = _QY[k] + ny * _AK[k]; }
+      }
+      let x = (ox0 + bx) * s, y = (oy0 + by) * s;
+      if (jiggle) { const jr = jellyScale(jx, Math.atan2(y, x)); x *= jr; y *= jr; }
+      if (flat > 0 && y > fy) y = fy + (y - fy) * .28;
+      out.push([x + dxOff, y + dyOff]);
+    }
+    return { pts: out, dx: dxOff, sh: dyOff };
+  }
   const totalSph = N * nL;
   const coreT = body.coreR * p0;
   for (let i = 0; i < BODY_N; i += stride) {
@@ -2086,6 +2113,26 @@ function projEyeSolid(a, b, localFr, M, body, faceScale) {
 /**
  * Draw all eye & extra face cells onto `<canvas>`, clipped cleanly to the live 3D body silhouette!
  */
+/* G2: an eye group that a far turn carries past the body's outline slides back onto the visible face (it is never cut by
+   the clip): every point of the group must sit inside 0.9 of the outline's radius (0.84 on a lobed body, whose valleys are near) in its own direction, and the group
+   moves toward the body's centre by what the worst point overshoots (two passes). */
+function keepOnFace(gp, warp) {
+  const B = warp.pts; if (!B || !B.length) return;
+  const cx = warp.dx, cy = warp.sh, rel = warp._rel || (warp._rel = B.map((b) => [b[0] - cx, b[1] - cy]));
+  for (let pass = 0; pass < 2; pass++) {
+    let worst = 0, gx = 0, gy = 0, n = 0;
+    for (const q of gp) for (const [X, Y] of q) {
+      const x = X - cx, y = Y - cy, r = Math.hypot(x, y); gx += x; gy += y; n++;
+      if (r < 1e-6) continue;
+      const R = rayHit(rel, x / r, y / r);
+      const k = warp.lobed ? .84 : .9;
+      if (R > 0 && r - k * R > worst) worst = r - k * R;
+    }
+    if (worst <= 0 || !n) return;
+    const gl = Math.hypot(gx, gy) || 1, sx = -gx / gl * worst * 1.05, sy = -gy / gl * worst * 1.05;
+    for (const q of gp) for (const p of q) { p[0] += sx; p[1] += sy; }
+  }
+}
 function drawFaceCells(c, localFr, M, rawFace, blinkAmt, pal, body, faceScale, warp, jx, jiggle, stride) {
   const face = blinkAmt > .002 ? {
     L: rawFace.L[0]?.noBlink ? rawFace.L : mixCluster(rawFace.L, F_WIDE.L, blinkAmt),
@@ -2104,22 +2151,27 @@ function drawFaceCells(c, localFr, M, rawFace, blinkAmt, pal, body, faceScale, w
     const vis = clamp((grpCp[2] + limb) / fadeSpan, 0, 1);
     if (vis <= 0) continue;
 
+    const gp = [];
     for (const cell of grp) {
-      const op0 = cell.op ?? 1;
-      if (op0 <= .01) continue;
-      const P = cell.pts, n = P.length;
-      c.beginPath();
-      for (let i = 0; i < n; i += stride) {
+      const P = cell.pts, n = P.length, q = [];
+      if ((cell.op ?? 1) > .01) for (let i = 0; i < n; i += stride) {
         const p = projEye3D(P[i][0], P[i][1], localFr, M, body, faceScale);
         let X = p[0] * warp.s, Y = p[1] * warp.s;
         if (jiggle) {
           const r = jellyScale(jx, Math.atan2(Y, X));
           X *= r; Y *= r;
         }
-        X += warp.dx;
-        Y += warp.sh;
-        i ? c.lineTo(X, Y) : c.moveTo(X, Y);
+        q.push([X + warp.dx, Y + warp.sh]);
       }
+      gp.push(q);
+    }
+    keepOnFace(gp, warp);
+    for (let ci = 0; ci < grp.length; ci++) {
+      const cell = grp[ci], q = gp[ci];
+      const op0 = cell.op ?? 1;
+      if (op0 <= .01 || !q.length) continue;
+      c.beginPath();
+      for (let i = 0; i < q.length; i++) i ? c.lineTo(q[i][0], q[i][1]) : c.moveTo(q[i][0], q[i][1]);
       c.closePath();
       c.globalAlpha = op0 * vis;
       c.fillStyle = pal[cell.fill] || cell.fill;
@@ -2143,7 +2195,9 @@ function listen() {
   }, { passive: true });
   document.documentElement.addEventListener('pointerleave', () => { pointer.active = false; });
   addEventListener('blur', () => { pointer.active = false; });
-  const bump = () => { layoutVer++; };
+  const bump = () => { layoutVer++; for (const o of live) o._snap(); };
+  const watchDpr = () => matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { for (const o of live) { o._fit(); o._sig = null; } watchDpr(); }, { once: true });
+  watchDpr();
   addEventListener('scroll', bump, { capture: true, passive: true });
   addEventListener('resize', bump, { passive: true });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { for (const o of live) o._colors(); });
@@ -2273,7 +2327,7 @@ class OrbAvatar extends HTMLElement {
     const root = this.attachShadow({ mode: 'open' });
     root.innerHTML =
       '<style>:host{display:inline-block;position:relative;width:64px;aspect-ratio:1;flex:none;vertical-align:middle;line-height:0;-webkit-tap-highlight-color:transparent}' +
-      `canvas{position:absolute;left:50%;top:50%;width:${(CANVAS_SCALE * 100).toFixed(2)}%;height:${(CANVAS_SCALE * 100).toFixed(2)}%;transform:translate(-50%,-50%);pointer-events:none}` +
+      `canvas{position:absolute;left:0;top:0;pointer-events:none}` +
       'i,slot{display:none}</style>' +
       '<canvas part="canvas"></canvas><i></i><slot name="shape"></slot><slot></slot>';
     this._canvas = root.querySelector('canvas');
@@ -2597,6 +2651,7 @@ class OrbAvatar extends HTMLElement {
     }
   }
 
+  _eyeCap(v, m = .75) { const b = this._bodyTo; return (!b || b.isCircle || b.convex) ? v : clamp(v, -m, m); }
   _followMode() { return this._mode === 'follow' || (this._follow && this._mode === 'drift'); }
   _aria() { if (this.isConnected) this.setAttribute('aria-label', this.getAttribute('label') || OrbAvatar.reactionLabel(this._base)); }
 
@@ -2614,9 +2669,17 @@ class OrbAvatar extends HTMLElement {
 
   _resized(w) { this._cssW = w; this._fit(); this._sig = null; if (this._static || !raf) this._update(0, performance.now() / 1000); }
   _fit() {
-    const dpr = Math.min(window.devicePixelRatio || 1, LEVELS[Q.level].dpr);
+    const dpr = window.devicePixelRatio || 1;
     const px = Math.max(0, Math.round(this._cssW * CANVAS_SCALE * dpr));
     if (px !== this._cw) { this._canvas.width = this._canvas.height = px; this._cw = px; this._sig = null; }
+    this._snap();
+  }
+  _snap() {
+    const dpr = window.devicePixelRatio || 1, px = this._cw, cs = this._canvas.style;
+    if (!px || !cs || !this.isConnected) return;   // an OffscreenCanvas (the worker) has no style: the page places it
+    const r = this.getBoundingClientRect(), hx = r.left * dpr, hy = r.top * dpr, b = this._cssW * dpr;
+    const ox = Math.round(hx + b / 2 - px / 2) - hx, oy = Math.round(hy + b / 2 - px / 2) - hy;
+    cs.width = cs.height = px / dpr + 'px'; cs.left = ox / dpr + 'px'; cs.top = oy / dpr + 'px';
   }
 
   _show(e, kick = true) {
@@ -2643,7 +2706,7 @@ class OrbAvatar extends HTMLElement {
    * and subtly shifting eye shapes (inquisitive circles, sideways squints, geometric micro-morphs).
    */
   _stepIdleDirector(t, dt, allowEyeShifts) {
-    const g = this._gaze || [.14, .08];
+    const g = this._gaze || [0, .05];
     if (this._idleMotion === 'off') return { yaw: g[0], pitch: g[1], roll: 0, face: null };
 
     if (this._idFaceTp < 1) {
@@ -2658,10 +2721,11 @@ class OrbAvatar extends HTMLElement {
       let nextFace = null;
 
       if (calmMode) {
-        this._idYaw = g[0] + (Math.random() * 2 - 1) * .38;
-        this._idPitch = g[1] + (Math.random() * 2 - 1) * .24;
-        this._idRoll = (Math.random() * 2 - 1) * .10;
-        this._idNext = t + 1.8 + Math.random() * 2.4;
+        const back = this._idStep % 2 === 0;
+        this._idYaw = back ? g[0] : g[0] + sgn() * (.2 + Math.random() * .22);
+        this._idPitch = back ? g[1] : g[1] + (Math.random() * 2 - 1) * .16;
+        this._idRoll = back ? 0 : (this._idYaw - g[0]) * .12;
+        this._idNext = t + (back ? 1.6 + Math.random() * 2.2 : .7 + Math.random() * .8);
       } else if (r < 0.24) {
         // 1. Calm front/near check-in (often paired with a double-blink)
         this._idYaw = g[0] + (Math.random() * 2 - 1) * .24;
@@ -2749,9 +2813,9 @@ class OrbAvatar extends HTMLElement {
     // Layer subtle organic micro-drift onto held pose so it never freezes dead-still
     const ph = this._ph;
     return {
-      yaw: this._idYaw + .05 * Math.sin(t * 1.1 + ph),
-      pitch: this._idPitch + .04 * Math.cos(t * 1.35 + ph * 1.4),
-      roll: this._idRoll + .025 * Math.sin(t * 0.95 + ph * 2),
+      yaw: this._idYaw + (this._idleMotion === 'calm' ? .25 : 1) * .05 * Math.sin(t * 1.1 + ph),
+      pitch: this._idPitch + (this._idleMotion === 'calm' ? .25 : 1) * .04 * Math.cos(t * 1.35 + ph * 1.4),
+      roll: this._idRoll + (this._idleMotion === 'calm' ? .25 : 1) * .025 * Math.sin(t * 0.95 + ph * 2),
       face
     };
   }
@@ -2812,7 +2876,7 @@ class OrbAvatar extends HTMLElement {
 
     // Base gaze from active pointer tracking OR Grokbot-style Ambient Idle Director
     let ly, lp, lroll = 0, idleCustomFace = null;
-    const g = this._gaze || [.14, .08];
+    const g = this._gaze || [0, .05];
     const look = this._target || (mode === 'follow' && pointer.active ? pointer : null);
     if (look && this._rect) {
       const b = this._rect, cx = b.left + b.width / 2, cy = b.top + b.height / 2, D = Math.max(250, b.width * 1.65);
@@ -2846,19 +2910,22 @@ class OrbAvatar extends HTMLElement {
     const hR = b => b.isCircle ? .68 : .54;
     const hRatio = this._btp < 1 ? lerp(hR(this._bodyFrom), hR(this._bodyTo), easeMorph(this._btp)) : hR(this._bodyTo);
     if (st || !this._init) {
-      this._eyaw = T[0]; this._epitch = T[1]; this._eroll = T[2];
+      this._eyaw = this._eyeCap(T[0]); this._epitch = this._eyeCap(T[1], .3); this._eroll = T[2];
       this._hyaw = T[0] * hRatio; this._hpitch = T[1] * hRatio; this._bRoll = T[3];
       this._init = true;
     } else {
       // Agile eye spring (leads turns crisply) + plush 3D head spring (rotates solid in 3D perspective!)
       const stepEye = (x, v, goal) => { v += (goal - x) * 165 * dt; v *= Math.exp(-19 * dt); return [x + v * dt, v]; };
       const stepHead = (x, v, goal) => { v += (goal - x) * 68 * dt; v *= Math.exp(-11.5 * dt); return [x + v * dt, v]; };
-      [this._eyaw, this._vey] = stepEye(this._eyaw, this._vey, T[0]);
-      [this._epitch, this._vep] = stepEye(this._epitch, this._vep, T[1]);
+      [this._eyaw, this._vey] = stepEye(this._eyaw, this._vey, this._eyeCap(T[0]));
+      [this._epitch, this._vep] = stepEye(this._epitch, this._vep, this._eyeCap(T[1], .3));
       [this._eroll, this._ver] = stepEye(this._eroll, this._ver, T[2]);
       [this._hyaw, this._vhy] = stepHead(this._hyaw, this._vhy, T[0] * hRatio);
       [this._hpitch, this._vhp] = stepHead(this._hpitch, this._vhp, T[1] * hRatio);
       [this._bRoll, this._vbr] = stepHead(this._bRoll, this._vbr, T[3]);
+      { const land = (k, vk, g) => { if (Math.abs(g - this[k]) < 2e-3 && Math.abs(this[vk]) < 2e-2) { this[k] = g; this[vk] = 0; } };
+        land('_eyaw', '_vey', this._eyeCap(T[0])); land('_epitch', '_vep', this._eyeCap(T[1], .3)); land('_eroll', '_ver', T[2]);
+        land('_hyaw', '_vhy', T[0] * hRatio); land('_hpitch', '_vhp', T[1] * hRatio); land('_bRoll', '_vbr', T[3]); }
     }
 
     this._jellyStep(dt);
@@ -2886,11 +2953,15 @@ class OrbAvatar extends HTMLElement {
         x[i] = clamp(x[i] + v[i] * h, -.28, .28);
       }
     }
+    let en = 0; for (let i = 0; i < 6; i++) en += Math.abs(x[i]) + Math.abs(v[i]) * .02;
+    if (en < 2e-3) for (let i = 0; i < 6; i++) x[i] = v[i] = 0;
   }
 
   _render(p, m, calm, dyn, fixed) {
-    const c = this._ctx, W = this._cw;
-    if (!W) return;
+    const Wo = this._cw, SSF = Wo < 100 ? 8 : 4, cOut = this._ctx;
+    if (!Wo) return;
+    if (!this._ssCv || this._ssCv.width !== Wo * SSF) { this._ssCv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(Wo * SSF, Wo * SSF) : document.createElement('canvas'); this._ssCv.width = this._ssCv.height = Wo * SSF; this._ssCtx = this._ssCv.getContext('2d'); }
+    const c = this._ssCtx, W = Wo * SSF;
     const t = this._t, ex = EX[this._expr] || EX.idle, pal = this._pal, jx = this._jx, body = this._bodyCur;
 
     // Snappy Grok-style 3D spin (`turntable` level whip-spin + `tilt` buoyant 3D pebble spin)
@@ -2916,12 +2987,12 @@ class OrbAvatar extends HTMLElement {
     const eyeRoll = this._eroll;
 
     // Blink envelope: smooth symmetric cushion into heavy capsule
-    const bl = (t - this._blinkAt) / .155;
+    const bl = (t - this._blinkAt) / .2;
     const blinkAmt = (ex.blink && !this._customSeq && this._tp >= 1 && bl >= 0 && bl < 1)
       ? Math.pow(Math.sin(bl * Math.PI), 0.82) : 0;
 
     // Continuous weightless hover & gentle breath when not locked to `fixed`
-    const floatOn = !calm && !fixed && this._idleMotion !== 'off';
+    const floatOn = !calm && !fixed && this._idleMotion !== 'off' && (this._idleMotion !== 'calm' || this._cssW >= 44);
     const ph = this._ph;
     const floatX = floatOn ? (.020 * Math.sin(t * .92 + ph) + .009 * Math.sin(t * 2.05 + ph * 1.7)) : 0;
     const floatY = floatOn ? (-.026 * Math.sin(t * 1.18 + ph * .8) - .009 * Math.cos(t * 2.25 + ph)) : 0;
@@ -2935,7 +3006,7 @@ class OrbAvatar extends HTMLElement {
     const jiggle = energy > 2e-4 && !inSpin;
     const fx = this._tp < 1 ? EX[this._fromExpr] : null;
     const extras = this._extras && ((ex.extra && (EXTRA[ex.extra] || BACK[ex.extra])) || (fx && fx.extra));
-    const stride = Math.max(LEVELS[Q.level].stride, this._cssW < 44 ? 2 : 1);
+    const stride = 1;
 
     const sig = [yaw, pitch, headYaw, headPitch, eyeRoll, bodyRoll, blinkAmt, s, dx, dy, W, this._colorVer, stride, this._shadow ? 1 : 0, this._btp];
     if (!dyn && !jiggle && !extras && this._sig && this._sigBody === body && sig.every((v, i) => Math.abs(v - this._sig[i]) < 1e-4)) return;
@@ -2975,7 +3046,7 @@ class OrbAvatar extends HTMLElement {
     c.fill();
     c.clip();
 
-    const warp = { s, dx: contour.dx, sh: contour.sh };
+    const warp = { s, dx: contour.dx, sh: contour.sh, pts: contour.pts, lobed: !body.isCircle && !body.convex && !body.mix };
     drawFaceCells(c, localFr, M, this._curFace, blinkAmt, pal, body, this._face, warp, jx, jiggle, stride);
     c.restore();
 
@@ -2985,6 +3056,7 @@ class OrbAvatar extends HTMLElement {
       layer(EXTRA, fx, 1 - p); layer(EXTRA, ex, p);
       c.restore();
     }
+    cOut.setTransform(1, 0, 0, 1, 0, 0); cOut.clearRect(0, 0, Wo, Wo); cOut.imageSmoothingEnabled = true; cOut.imageSmoothingQuality = 'high'; cOut.drawImage(this._ssCv, 0, 0, Wo, Wo);
     this._Fr = localFr;
   }
 }
